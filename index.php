@@ -45,23 +45,15 @@ $currentPage = $requestedPage !== false && $requestedPage !== null && $requested
     : 1;
 $perPage = 10;
 
-$conditions = [];
-$parameters = [];
-if ($search !== '') {
-    $conditions[] = '(first_name LIKE :first_name_search OR last_name LIKE :last_name_search OR email LIKE :email_search)';
-    $searchPattern = '%' . $search . '%';
-    $parameters['first_name_search'] = $searchPattern;
-    $parameters['last_name_search'] = $searchPattern;
-    $parameters['email_search'] = $searchPattern;
-}
-if ($course !== '') {
-    $conditions[] = 'course = :course';
-    $parameters['course'] = $course;
-}
-$whereSql = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
+$searchPattern = '%' . $search . '%';
+$filterParameters = [$search, $searchPattern, $searchPattern, $searchPattern, $course, $course];
 
-$countStmt = $pdo->prepare('SELECT COUNT(*) FROM students' . $whereSql);
-$countStmt->execute($parameters);
+$countStmt = $pdo->prepare(
+    "SELECT COUNT(*) FROM students
+     WHERE (? = '' OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ?)
+       AND (? = '' OR course = ?)"
+);
+$countStmt->execute($filterParameters);
 $totalStudents = (int) $countStmt->fetchColumn();
 $totalPages = max(1, (int) ceil($totalStudents / $perPage));
 $currentPage = min($currentPage, $totalPages);
@@ -69,15 +61,20 @@ $offset = ($currentPage - 1) * $perPage;
 
 $studentsStmt = $pdo->prepare(
     'SELECT id, first_name, last_name, email, phone, course, enrolled_on
-     FROM students' . $whereSql . '
+     FROM students
+     WHERE (? = \'\' OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ?)
+       AND (? = \'\' OR course = ?)
      ORDER BY enrolled_on DESC, last_name ASC, first_name ASC
-     LIMIT :limit OFFSET :offset'
+     LIMIT ? OFFSET ?'
 );
-foreach ($parameters as $name => $value) {
-    $studentsStmt->bindValue(':' . $name, $value, PDO::PARAM_STR);
-}
-$studentsStmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
-$studentsStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+$studentsStmt->bindValue(1, $search, PDO::PARAM_STR);
+$studentsStmt->bindValue(2, $searchPattern, PDO::PARAM_STR);
+$studentsStmt->bindValue(3, $searchPattern, PDO::PARAM_STR);
+$studentsStmt->bindValue(4, $searchPattern, PDO::PARAM_STR);
+$studentsStmt->bindValue(5, $course, PDO::PARAM_STR);
+$studentsStmt->bindValue(6, $course, PDO::PARAM_STR);
+$studentsStmt->bindValue(7, $perPage, PDO::PARAM_INT);
+$studentsStmt->bindValue(8, $offset, PDO::PARAM_INT);
 $studentsStmt->execute();
 $students = $studentsStmt->fetchAll();
 
